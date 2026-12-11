@@ -1,13 +1,17 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 export default function Home() {
   const [channels, setChannels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("الكل");
+  const [tab, setTab] = useState("home");
+  const [favorites, setFavorites] = useState([]);
 
   async function loadChannels() {
     setLoading(true);
@@ -15,10 +19,11 @@ export default function Home() {
 
     const { data, error } = await supabase
       .from("channels")
-      .select("*");
+      .select("*")
+      .order("name", { ascending: true });
 
     if (error) {
-      setError("تعذر تحميل القنوات. تحقق من الاتصال بقاعدة البيانات.");
+      setError("تعذر تحميل القنوات. تحقق من اتصال الإنترنت.");
     } else {
       setChannels(data || []);
     }
@@ -28,107 +33,426 @@ export default function Home() {
 
   useEffect(() => {
     loadChannels();
+
+    try {
+      const saved = JSON.parse(localStorage.getItem("sabri-favorites") || "[]");
+      setFavorites(saved);
+    } catch {
+      setFavorites([]);
+    }
   }, []);
 
-  function openChannel(channel) {
-    const streamUrl = channel.url || channel.stream_url || channel.link;
+  function toggleFavorite(id) {
+    setFavorites((old) => {
+      const next = old.includes(id)
+        ? old.filter((item) => item !== id)
+        : [...old, id];
 
-    if (!streamUrl) {
+      localStorage.setItem("sabri-favorites", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function openChannel(channel) {
+    const url = channel.url || channel.stream_url || channel.link;
+
+    if (!url) {
       alert("رابط هذه القناة غير متوفر");
       return;
     }
 
     const playerUrl =
       "sabri-player://play?url=" +
-      encodeURIComponent(streamUrl) +
+      encodeURIComponent(url) +
       "&name=" +
       encodeURIComponent(channel.name || "SABRI TV");
 
     window.location.href = playerUrl;
   }
 
+  const categories = useMemo(() => {
+    const values = channels
+      .map((c) => c.country || c.category || c.group_title)
+      .filter(Boolean);
+
+    return ["الكل", ...new Set(values)];
+  }, [channels]);
+
+  const visibleChannels = channels.filter((channel) => {
+    const name = (channel.name || "").toLowerCase();
+    const query = search.toLowerCase();
+
+    const matchesSearch = name.includes(query);
+    const group = channel.country || channel.category || channel.group_title;
+    const matchesCategory = category === "الكل" || group === category;
+    const matchesTab = tab !== "favorites" || favorites.includes(channel.id);
+
+    return matchesSearch && matchesCategory && matchesTab;
+  });
+
   return (
-    <main style={{
-      minHeight: "100vh",
-      background: "#080d18",
-      color: "white",
-      padding: "20px",
-      direction: "rtl"
-    }}>
-      <header style={{ textAlign: "center", padding: "25px 0" }}>
-        <h1 style={{ color: "#16d6a0", fontSize: "32px" }}>
-          SABRI TV
-        </h1>
-        <p style={{ color: "#aaa" }}>
-          عالمك لمشاهدة القنوات التلفزيونية
-        </p>
+    <main className="app">
+      <style jsx global>{`
+        * { box-sizing: border-box; }
+        body {
+          margin: 0;
+          background: #080d18;
+          color: white;
+          font-family: Arial, sans-serif;
+        }
+        button, input { font: inherit; }
+        button { cursor: pointer; }
+        .app {
+          min-height: 100vh;
+          padding-bottom: 90px;
+          background:
+            radial-gradient(ellipse at top right, #123a39 0%, transparent 38%),
+            #080d18;
+        }
+        .topbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 20px 18px;
+          border-bottom: 1px solid #ffffff12;
+        }
+        .brand {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .brand-icon {
+          width: 43px;
+          height: 43px;
+          border-radius: 13px;
+          display: grid;
+          place-items: center;
+          background: linear-gradient(135deg, #19d6a2, #087e91);
+          color: #041610;
+          font-size: 23px;
+          font-weight: 900;
+        }
+        .brand-name {
+          font-size: 22px;
+          font-weight: 900;
+          letter-spacing: 1px;
+        }
+        .brand-name span { color: #18d6a2; }
+        .live {
+          color: #18d6a2;
+          background: #18d6a218;
+          border: 1px solid #18d6a244;
+          border-radius: 30px;
+          padding: 7px 12px;
+          font-size: 12px;
+        }
+        .hero {
+          margin: 20px 16px;
+          padding: 25px 20px;
+          border-radius: 22px;
+          background: linear-gradient(115deg, #123d3b, #14253b 75%);
+          border: 1px solid #ffffff15;
+          position: relative;
+          overflow: hidden;
+        }
+        .hero:after {
+          content: "▶";
+          position: absolute;
+          left: 22px;
+          top: 20px;
+          font-size: 65px;
+          color: #ffffff12;
+        }
+        .hero small { color: #20dfad; font-weight: bold; }
+        .hero h1 { font-size: 25px; margin: 12px 0 8px; }
+        .hero p { color: #bdcbd2; font-size: 13px; margin: 0; }
+        .search {
+          margin: 0 16px 22px;
+          display: flex;
+          align-items: center;
+          background: #151f30;
+          border: 1px solid #28364a;
+          border-radius: 14px;
+          padding: 0 15px;
+        }
+        .search input {
+          width: 100%;
+          background: transparent;
+          border: 0;
+          outline: none;
+          color: white;
+          padding: 15px 10px;
+          direction: rtl;
+        }
+        .search input::placeholder { color: #8190a4; }
+        .section-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin: 0 17px 14px;
+        }
+        .section-head h2 { font-size: 18px; margin: 0; }
+        .count { color: #19d6a2; font-size: 12px; }
+        .categories {
+          display: flex;
+          gap: 9px;
+          overflow-x: auto;
+          padding: 0 16px 18px;
+          scrollbar-width: none;
+        }
+        .categories::-webkit-scrollbar { display: none; }
+        .category {
+          white-space: nowrap;
+          border: 1px solid #29374b;
+          background: #151f30;
+          color: #b9c5d3;
+          border-radius: 30px;
+          padding: 9px 16px;
+          font-size: 13px;
+        }
+        .category.active {
+          background: #18c99a;
+          border-color: #18c99a;
+          color: #061a15;
+          font-weight: bold;
+        }
+        .grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 12px;
+          padding: 0 15px;
+        }
+        .channel {
+          position: relative;
+          min-width: 0;
+          min-height: 145px;
+          padding: 15px 7px 12px;
+          border-radius: 17px;
+          border: 1px solid #26364b;
+          background: linear-gradient(145deg, #19263a, #101a2a);
+          color: white;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 10px;
+        }
+        .channel:active { transform: scale(.97); }
+        .logo {
+          width: 65px;
+          height: 65px;
+          object-fit: contain;
+          border-radius: 12px;
+        }
+        .logo-placeholder {
+          width: 65px;
+          height: 65px;
+          border-radius: 15px;
+          display: grid;
+          place-items: center;
+          background: #23364b;
+          font-size: 31px;
+        }
+        .channel-name {
+          font-size: 12px;
+          font-weight: bold;
+          text-align: center;
+          line-height: 1.5;
+          overflow-wrap: anywhere;
+        }
+        .play-label {
+          color: #19d6a2;
+          font-size: 10px;
+        }
+        .heart {
+          position: absolute;
+          top: 7px;
+          right: 8px;
+          border: 0;
+          background: transparent;
+          color: #8190a4;
+          font-size: 17px;
+          padding: 3px;
+        }
+        .heart.selected { color: #ff6584; }
+        .message {
+          text-align: center;
+          padding: 45px 15px;
+          color: #aab8c8;
+          grid-column: 1 / -1;
+        }
+        .retry {
+          margin-top: 12px;
+          padding: 10px 20px;
+          border: 0;
+          border-radius: 10px;
+          background: #18c99a;
+          color: #061a15;
+        }
+        .bottom {
+          position: fixed;
+          z-index: 5;
+          bottom: 0;
+          left: 0;
+          right: 0;
+          display: flex;
+          justify-content: space-around;
+          padding: 12px 5px calc(12px + env(safe-area-inset-bottom));
+          background: #101a29f5;
+          border-top: 1px solid #29364a;
+          backdrop-filter: blur(15px);
+        }
+        .nav {
+          border: 0;
+          background: transparent;
+          color: #8291a5;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 5px;
+          font-size: 10px;
+          min-width: 58px;
+        }
+        .nav span:first-child { font-size: 21px; }
+        .nav.active { color: #19d6a2; }
+        .placeholder-page {
+          margin: 25px 16px;
+          padding: 45px 20px;
+          text-align: center;
+          border-radius: 20px;
+          background: #151f30;
+          color: #b8c5d3;
+        }
+        @media (min-width: 650px) {
+          .app { max-width: 900px; margin: auto; }
+          .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+          .hero { padding: 35px; }
+        }
+      `}</style>
+
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">S</div>
+          <div className="brand-name">SABRI <span>TV</span></div>
+        </div>
+        <div className="live">● LIVE TV</div>
       </header>
 
-      <h2 style={{ marginBottom: "20px" }}>القنوات التلفزيونية</h2>
+      <section className="hero">
+        <small>WELCOME TO SABRI TV</small>
+        <h1>عالمك التلفزيوني في مكان واحد</h1>
+        <p>اكتشف قنواتك المفضلة واستمتع بالمشاهدة</p>
+      </section>
 
-      {loading && <p>جارٍ تحميل القنوات...</p>}
+      {tab === "home" || tab === "favorites" ? (
+        <>
+          <div className="search">
+            <span>⌕</span>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ابحث عن قناة..."
+            />
+          </div>
 
-      {error && (
-        <div>
-          <p style={{ color: "#ff6868" }}>{error}</p>
-          <button onClick={loadChannels}>إعادة المحاولة</button>
-        </div>
-      )}
+          <div className="section-head">
+            <h2>{tab === "favorites" ? "قنواتي المفضلة" : "القنوات التلفزيونية"}</h2>
+            <span className="count">{visibleChannels.length} قناة</span>
+          </div>
 
-      {!loading && !error && channels.length === 0 && (
-        <p style={{ color: "#aaa" }}>لا توجد قنوات حالياً.</p>
-      )}
+          {tab === "home" && (
+            <div className="categories">
+              {categories.map((item) => (
+                <button
+                  key={item}
+                  className={`category ${category === item ? "active" : ""}`}
+                  onClick={() => setCategory(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
 
-      <section style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, minmax(145px, 1fr))",
-        gap: "14px"
-      }}>
-        {channels.map((channel) => (
-          <button
-            key={channel.id}
-            onClick={() => openChannel(channel)}
-            style={{
-              background: "#151f30",
-              border: "1px solid #26354a",
-              borderRadius: "14px",
-              padding: "15px 10px",
-              color: "white",
-              cursor: "pointer",
-              minHeight: "150px"
-            }}
-          >
-            {channel.logo ? (
-              <img
-                src={channel.logo}
-                alt={channel.name}
-                style={{
-                  width: "65px",
-                  height: "65px",
-                  objectFit: "contain",
-                  marginBottom: "10px"
-                }}
-              />
-            ) : (
-              <div style={{ fontSize: "35px", marginBottom: "10px" }}>
-                📺
+          <section className="grid">
+            {loading && <div className="message">جارٍ تحميل القنوات...</div>}
+
+            {!loading && error && (
+              <div className="message">
+                {error}
+                <br />
+                <button className="retry" onClick={loadChannels}>إعادة المحاولة</button>
               </div>
             )}
 
-            <div style={{ fontWeight: "bold" }}>
-              {channel.name}
-            </div>
+            {!loading && !error && visibleChannels.length === 0 && (
+              <div className="message">
+                {tab === "favorites"
+                  ? "لم تضف أي قناة إلى المفضلة بعد."
+                  : "لا توجد قنوات مطابقة حالياً."}
+              </div>
+            )}
 
-            <div style={{
-              color: "#16d6a0",
-              fontSize: "12px",
-              marginTop: "10px"
-            }}>
-              مشاهدة القناة
-            </div>
-          </button>
-        ))}
-      </section>
+            {!loading && !error && visibleChannels.map((channel) => (
+              <div className="channel" key={channel.id}>
+                <button
+                  className={`heart ${favorites.includes(channel.id) ? "selected" : ""}`}
+                  onClick={() => toggleFavorite(channel.id)}
+                  aria-label="إضافة إلى المفضلة"
+                >
+                  {favorites.includes(channel.id) ? "♥" : "♡"}
+                </button>
+
+                <button
+                  className="channel"
+                  style={{ border: 0, background: "transparent", padding: 0, minHeight: "auto", width: "100%" }}
+                  onClick={() => openChannel(channel)}
+                >
+                  {channel.logo || channel.logo_url ? (
+                    <img
+                      className="logo"
+                      src={channel.logo || channel.logo_url}
+                      alt={channel.name || "Channel"}
+                    />
+                  ) : (
+                    <div className="logo-placeholder">📺</div>
+                  )}
+
+                  <span className="channel-name">{channel.name}</span>
+                  <span className="play-label">▶ مشاهدة الآن</span>
+                </button>
+              </div>
+            ))}
+          </section>
+        </>
+      ) : (
+        <section className="placeholder-page">
+          <div style={{ fontSize: 45 }}>
+            {tab === "matches" ? "⚽" : "⚙️"}
+          </div>
+          <h2>{tab === "matches" ? "المباريات" : "الإعدادات"}</h2>
+          <p>
+            {tab === "matches"
+              ? "قسم المباريات قيد التجهيز."
+              : "إعدادات التطبيق ستتوفر قريباً."}
+          </p>
+        </section>
+      )}
+
+      <nav className="bottom">
+        <button className={`nav ${tab === "home" ? "active" : ""}`} onClick={() => { setTab("home"); setCategory("الكل"); }}>
+          <span>⌂</span><span>الرئيسية</span>
+        </button>
+        <button className={`nav ${tab === "matches" ? "active" : ""}`} onClick={() => setTab("matches")}>
+          <span>⚽</span><span>المباريات</span>
+        </button>
+        <button className={`nav ${tab === "favorites" ? "active" : ""}`} onClick={() => setTab("favorites")}>
+          <span>♥</span><span>المفضلة</span>
+        </button>
+        <button className={`nav ${tab === "settings" ? "active" : ""}`} onClick={() => setTab("settings")}>
+          <span>⚙</span><span>الإعدادات</span>
+        </button>
+      </nav>
     </main>
   );
 }
