@@ -13,6 +13,7 @@ export default function Home() {
   const [tab, setTab] = useState("home");
   const [favorites, setFavorites] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
 
   async function loadChannels() {
     setLoading(true);
@@ -33,6 +34,20 @@ export default function Home() {
   }
 
   useEffect(() => {
+    setIsOnline(navigator.onLine);
+
+    function handleOnline() {
+      setIsOnline(true);
+      loadChannels();
+    }
+
+    function handleOffline() {
+      setIsOnline(false);
+    }
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     loadChannels();
 
     try {
@@ -43,7 +58,22 @@ export default function Home() {
     } catch {
       setFavorites([]);
     }
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
+
+  function retryConnection() {
+    if (!navigator.onLine) {
+      setIsOnline(false);
+      return;
+    }
+
+    setIsOnline(true);
+    loadChannels();
+  }
 
   function toggleFavorite(id) {
     setFavorites((old) => {
@@ -61,6 +91,11 @@ export default function Home() {
   }
 
   function openChannel(channel) {
+    if (!navigator.onLine) {
+      setIsOnline(false);
+      return;
+    }
+
     const url =
       channel.url || channel.stream_url || channel.link;
 
@@ -536,6 +571,145 @@ export default function Home() {
           color: #b8c5d3;
         }
 
+        /* نافذة عدم الاتصال بالإنترنت */
+
+        .offline-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 1000;
+          background: rgba(2, 7, 17, 0.88);
+          backdrop-filter: blur(9px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          animation: offlineFade 0.25s ease;
+        }
+
+        @keyframes offlineFade {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+
+        .offline-modal {
+          width: 100%;
+          max-width: 440px;
+          background: linear-gradient(150deg, #132541, #081426 75%);
+          border: 1px solid #18d6a2;
+          border-radius: 27px;
+          padding: 30px 22px 25px;
+          text-align: center;
+          box-shadow: 0 0 40px #00d6a222;
+          position: relative;
+          overflow: hidden;
+        }
+
+        .offline-modal::before {
+          content: "";
+          position: absolute;
+          width: 230px;
+          height: 230px;
+          background: #0bd5a015;
+          border-radius: 50%;
+          top: -140px;
+          left: -90px;
+          pointer-events: none;
+        }
+
+        .offline-symbol {
+          width: 118px;
+          height: 118px;
+          border-radius: 50%;
+          border: 3px solid #12c9db;
+          background: #0b1c35;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 0 auto 23px;
+          position: relative;
+          box-shadow: 0 0 25px #08c9e633;
+        }
+
+        .offline-symbol span {
+          font-size: 61px;
+          line-height: 1;
+        }
+
+        .offline-cross {
+          position: absolute;
+          width: 90px;
+          height: 5px;
+          border-radius: 10px;
+          background: #ff475e;
+          transform: rotate(-45deg);
+          box-shadow: 0 0 10px #ff475e88;
+        }
+
+        .offline-tv {
+          font-size: 14px;
+          font-weight: 900;
+          letter-spacing: 3px;
+          color: #19d6a2;
+          margin-bottom: 15px;
+        }
+
+        .offline-title {
+          color: #ffffff;
+          font-size: 25px;
+          font-weight: 900;
+          margin: 0 0 18px;
+          line-height: 1.5;
+        }
+
+        .offline-title span {
+          color: #19d6a2;
+        }
+
+        .offline-text {
+          color: #d1dbea;
+          font-size: 16px;
+          line-height: 1.9;
+          margin: 0 0 23px;
+        }
+
+        .offline-retry {
+          width: 100%;
+          border: 0;
+          border-radius: 50px;
+          padding: 16px 15px;
+          background: linear-gradient(100deg, #08d5ad, #13e6b4);
+          color: #05251e;
+          font-size: 17px;
+          font-weight: 900;
+          box-shadow: 0 7px 24px #00d6a033;
+        }
+
+        .offline-retry:active {
+          transform: scale(.98);
+        }
+
+        .offline-footer {
+          color: #8d9eb5;
+          font-size: 11px;
+          letter-spacing: 5px;
+          margin-top: 23px;
+          font-weight: bold;
+        }
+
+        @media (max-width: 360px) {
+          .offline-modal {
+            padding: 25px 17px 22px;
+          }
+
+          .offline-title {
+            font-size: 22px;
+          }
+
+          .offline-text {
+            font-size: 14px;
+          }
+        }
+
         @media (min-width: 650px) {
           .app {
             max-width: 900px;
@@ -853,6 +1027,50 @@ export default function Home() {
           <span>الإعدادات</span>
         </button>
       </nav>
+
+      {!isOnline && (
+        <div className="offline-overlay">
+          <div
+            className="offline-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="offline-title"
+          >
+            <div className="offline-symbol">
+              <span>📶</span>
+              <div className="offline-cross" />
+            </div>
+
+            <div className="offline-tv">
+              SABRI TV
+            </div>
+
+            <h2 className="offline-title" id="offline-title">
+              لا يوجد اتصال <span>بالإنترنت</span>
+            </h2>
+
+            <p className="offline-text">
+              شكراً على محاولتك الوصول إلى SABRI TV،
+              يسعدنا وجودك معنا!
+              <br />
+              ولكن يبدو أنك غير متصل بالإنترنت حالياً.
+              <br />
+              يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.
+            </p>
+
+            <button
+              className="offline-retry"
+              onClick={retryConnection}
+            >
+              ↻ إعادة المحاولة
+            </button>
+
+            <div className="offline-footer">
+              S A B R I&nbsp; T V
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
