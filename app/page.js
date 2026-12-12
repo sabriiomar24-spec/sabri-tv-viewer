@@ -15,6 +15,10 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
 
+  // شاشة البداية
+  const [showSplash, setShowSplash] = useState(true);
+  const [splashExiting, setSplashExiting] = useState(false);
+
   async function loadChannels() {
     setLoading(true);
     setError("");
@@ -33,6 +37,7 @@ export default function Home() {
     setLoading(false);
   }
 
+  // مراقبة الاتصال بالإنترنت
   useEffect(() => {
     setIsOnline(navigator.onLine);
 
@@ -62,6 +67,22 @@ export default function Home() {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // توقيت شاشة البداية
+  useEffect(() => {
+    const exitTimer = setTimeout(() => {
+      setSplashExiting(true);
+    }, 2200);
+
+    const removeTimer = setTimeout(() => {
+      setShowSplash(false);
+    }, 2900);
+
+    return () => {
+      clearTimeout(exitTimer);
+      clearTimeout(removeTimer);
     };
   }, []);
 
@@ -270,12 +291,8 @@ export default function Home() {
         }
 
         @keyframes menuSlide {
-          from {
-            transform: translateX(100%);
-          }
-          to {
-            transform: translateX(0);
-          }
+          from { transform: translateX(100%); }
+          to { transform: translateX(0); }
         }
 
         .menu-heading {
@@ -724,6 +741,73 @@ export default function Home() {
             padding: 35px;
           }
         }
+
+        /* شاشة بداية SABRI TV */
+
+        .splash-screen {
+          position: fixed;
+          inset: 0;
+          z-index: 2000;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #000;
+          opacity: 1;
+          visibility: visible;
+          transition:
+            opacity 0.7s ease,
+            visibility 0.7s ease;
+        }
+
+        .splash-screen.is-exiting {
+          opacity: 0;
+          visibility: hidden;
+        }
+
+        .splash-logo {
+          width: 230px;
+          height: 230px;
+          max-width: 65vw;
+          max-height: 65vw;
+          object-fit: contain;
+          opacity: 0;
+          transform: scale(0.82);
+          animation:
+            splashLogoIn 0.9s ease-out forwards,
+            splashGlow 1.7s ease-in-out 0.9s infinite alternate;
+        }
+
+        @keyframes splashLogoIn {
+          0% {
+            opacity: 0;
+            transform: scale(0.82);
+          }
+          100% {
+            opacity: 1;
+            transform: scale(1);
+          }
+        }
+
+        @keyframes splashGlow {
+          from {
+            filter:
+              drop-shadow(0 0 8px #087bff)
+              drop-shadow(0 0 15px #00d9ff);
+          }
+          to {
+            filter:
+              drop-shadow(0 0 22px #087bff)
+              drop-shadow(0 0 38px #00d9ff);
+          }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .splash-logo {
+            animation: none;
+            opacity: 1;
+            transform: none;
+          }
+        }
       `}</style>
 
       <header className="topbar">
@@ -1069,6 +1153,22 @@ export default function Home() {
               S A B R I&nbsp; T V
             </div>
           </div>
+        </div>
+      )}
+
+      {/* شاشة البداية بشعار SABRI TV */}
+
+      {showSplash && (
+        <div
+          className={`splash-screen ${
+            splashExiting ? "is-exiting" : ""
+          }`}
+        >
+          <img
+            src="/logo.jpg"
+            alt="SABRI TV"
+            className="splash-logo"
+          />
         </div>
       )}
     </main>
