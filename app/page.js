@@ -6,8 +6,14 @@ import { supabase } from "../lib/supabase";
 
 export default function Home() {
   const [channels, setChannels] = useState([]);
+  const [matches, setMatches] = useState([]);
+
   const [loading, setLoading] = useState(true);
+  const [matchesLoading, setMatchesLoading] = useState(false);
+
   const [error, setError] = useState("");
+  const [matchesError, setMatchesError] = useState("");
+
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("الكل");
   const [tab, setTab] = useState("home");
@@ -15,10 +21,10 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
 
-  // شاشة البداية
   const [showSplash, setShowSplash] = useState(true);
   const [splashExiting, setSplashExiting] = useState(false);
 
+  // تحميل القنوات
   async function loadChannels() {
     setLoading(true);
     setError("");
@@ -29,12 +35,34 @@ export default function Home() {
       .order("name", { ascending: true });
 
     if (error) {
+      console.error("SABRI CHANNELS ERROR:", error);
       setError("تعذر تحميل القنوات. تحقق من اتصال الإنترنت.");
     } else {
       setChannels(data || []);
     }
 
     setLoading(false);
+  }
+
+  // تحميل المباريات
+  async function loadMatches() {
+    setMatchesLoading(true);
+    setMatchesError("");
+
+    const { data, error } = await supabase
+      .from("matches")
+      .select("*")
+      .order("match_date", { ascending: true })
+      .order("match_time", { ascending: true });
+
+    if (error) {
+      console.error("SABRI MATCHES ERROR:", error);
+      setMatchesError("تعذر تحميل المباريات: " + error.message);
+    } else {
+      setMatches(data || []);
+    }
+
+    setMatchesLoading(false);
   }
 
   // مراقبة الاتصال بالإنترنت
@@ -44,6 +72,7 @@ export default function Home() {
     function handleOnline() {
       setIsOnline(true);
       loadChannels();
+      loadMatches();
     }
 
     function handleOffline() {
@@ -54,6 +83,7 @@ export default function Home() {
     window.addEventListener("offline", handleOffline);
 
     loadChannels();
+    loadMatches();
 
     try {
       const saved = JSON.parse(
@@ -94,8 +124,10 @@ export default function Home() {
 
     setIsOnline(true);
     loadChannels();
+    loadMatches();
   }
 
+  // المفضلة
   function toggleFavorite(id) {
     setFavorites((old) => {
       const next = old.includes(id)
@@ -111,6 +143,7 @@ export default function Home() {
     });
   }
 
+  // تشغيل القناة
   function openChannel(channel) {
     if (!navigator.onLine) {
       setIsOnline(false);
@@ -134,6 +167,22 @@ export default function Home() {
     window.location.href = playerUrl;
   }
 
+  // تشغيل المباراة من خلال القناة المرتبطة بها
+  function openMatch(match) {
+    const channel = channels.find(
+      (item) =>
+        Number(item.id) === Number(match.channel_id)
+    );
+
+    if (!channel) {
+      alert("القناة الناقلة لهذه المباراة غير متوفرة.");
+      return;
+    }
+
+    openChannel(channel);
+  }
+
+  // مشاركة التطبيق
   async function shareApp() {
     const shareData = {
       title: "SABRI TV",
@@ -155,6 +204,7 @@ export default function Home() {
     }
   }
 
+  // التصنيفات
   const categories = useMemo(() => {
     const values = channels
       .map((c) => c.country || c.category || c.group_title)
@@ -163,6 +213,7 @@ export default function Home() {
     return ["الكل", ...new Set(values)];
   }, [channels]);
 
+  // القنوات الظاهرة
   const visibleChannels = channels.filter((channel) => {
     const name = (channel.name || "").toLowerCase();
     const query = search.toLowerCase();
@@ -182,6 +233,7 @@ export default function Home() {
 
   return (
     <main className="app">
+
       <style jsx global>{`
         * {
           box-sizing: border-box;
@@ -588,6 +640,104 @@ export default function Home() {
           color: #b8c5d3;
         }
 
+        /* تصميم المباريات */
+
+        .matches-list {
+          padding: 0 15px;
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+
+        .match-card {
+          background: linear-gradient(145deg, #19263a, #101a2a);
+          border: 1px solid #26364b;
+          border-radius: 18px;
+          padding: 16px;
+        }
+
+        .match-competition {
+          text-align: center;
+          color: #19d6a2;
+          font-size: 13px;
+          font-weight: bold;
+          margin-bottom: 15px;
+        }
+
+        .match-teams {
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .match-team {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          gap: 9px;
+          min-width: 0;
+        }
+
+        .match-team img,
+        .match-team-placeholder {
+          width: 65px;
+          height: 65px;
+          object-fit: contain;
+          border-radius: 12px;
+        }
+
+        .match-team-placeholder {
+          display: grid;
+          place-items: center;
+          background: #23364b;
+          font-size: 28px;
+        }
+
+        .match-team strong {
+          font-size: 13px;
+          overflow-wrap: anywhere;
+        }
+
+        .match-vs {
+          color: #19d6a2;
+          font-size: 19px;
+          font-weight: 900;
+        }
+
+        .match-details {
+          text-align: center;
+          color: #aab8c8;
+          font-size: 12px;
+          margin: 16px 0;
+          line-height: 1.9;
+        }
+
+        .match-channel {
+          text-align: center;
+          color: #19d6a2;
+          font-size: 13px;
+          margin-bottom: 12px;
+        }
+
+        .match-watch {
+          width: 100%;
+          border: 0;
+          border-radius: 12px;
+          padding: 12px;
+          background: #18c99a;
+          color: #061a15;
+          font-weight: bold;
+          font-size: 14px;
+        }
+
+        .match-empty {
+          text-align: center;
+          padding: 45px 15px;
+          color: #aab8c8;
+        }
+
         /* نافذة عدم الاتصال بالإنترنت */
 
         .offline-overlay {
@@ -810,6 +960,8 @@ export default function Home() {
         }
       `}</style>
 
+      {/* الشريط العلوي */}
+
       <header className="topbar">
         <div className="brand">
           <div className="brand-icon">S</div>
@@ -826,6 +978,8 @@ export default function Home() {
           ☰
         </button>
       </header>
+
+      {/* القائمة الجانبية */}
 
       {menuOpen && (
         <>
@@ -933,11 +1087,15 @@ export default function Home() {
         </>
       )}
 
+      {/* الواجهة الرئيسية */}
+
       <section className="hero">
         <small>WELCOME TO SABRI TV</small>
         <h1>عالمك التلفزيوني في مكان واحد</h1>
         <p>اكتشف قنواتك المفضلة واستمتع بالمشاهدة</p>
       </section>
+
+      {/* القنوات والمباريات */}
 
       {tab === "home" || tab === "favorites" ? (
         <>
@@ -1057,23 +1215,126 @@ export default function Home() {
               ))}
           </section>
         </>
+      ) : tab === "matches" ? (
+        <>
+          <div className="section-head" style={{ marginTop: 25 }}>
+            <h2>⚽ المباريات</h2>
+
+            <span className="count">
+              {matches.length} مباراة
+            </span>
+          </div>
+
+          {matchesLoading ? (
+            <div className="match-empty">
+              جارٍ تحميل المباريات...
+            </div>
+          ) : matchesError ? (
+            <div className="match-empty">
+              {matchesError}
+              <br />
+              <button
+                className="retry"
+                onClick={loadMatches}
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : matches.length === 0 ? (
+            <div className="match-empty">
+              لا توجد مباريات حالياً.
+            </div>
+          ) : (
+            <section className="matches-list">
+              {matches.map((match) => {
+                const channel = channels.find(
+                  (item) =>
+                    Number(item.id) === Number(match.channel_id)
+                );
+
+                return (
+                  <article
+                    className="match-card"
+                    key={match.id}
+                  >
+                    <div className="match-competition">
+                      {match.competition || "مباراة"}
+                    </div>
+
+                    <div className="match-teams">
+                      <div className="match-team">
+                        {match.team1_logo ? (
+                          <img
+                            src={match.team1_logo}
+                            alt={match.team1_name}
+                          />
+                        ) : (
+                          <div className="match-team-placeholder">
+                            ⚽
+                          </div>
+                        )}
+
+                        <strong>{match.team1_name}</strong>
+                      </div>
+
+                      <div className="match-vs">
+                        VS
+                      </div>
+
+                      <div className="match-team">
+                        {match.team2_logo ? (
+                          <img
+                            src={match.team2_logo}
+                            alt={match.team2_name}
+                          />
+                        ) : (
+                          <div className="match-team-placeholder">
+                            ⚽
+                          </div>
+                        )}
+
+                        <strong>{match.team2_name}</strong>
+                      </div>
+                    </div>
+
+                    <div className="match-details">
+                      📅 {match.match_date}
+                      <br />
+                      🕒 {match.match_time?.slice(0, 5)}
+                    </div>
+
+                    <div className="match-channel">
+                      📺 القناة الناقلة:{" "}
+                      {channel?.name || "غير متوفرة"}
+                    </div>
+
+                    <button
+                      className="match-watch"
+                      onClick={() => openMatch(match)}
+                    >
+                      ▶ مشاهدة المباراة
+                    </button>
+                  </article>
+                );
+              })}
+            </section>
+          )}
+        </>
       ) : (
         <section className="placeholder-page">
           <div style={{ fontSize: 45 }}>
-            {tab === "matches" ? "⚽" : "⚙️"}
+            ⚙️
           </div>
 
-          <h2>
-            {tab === "matches" ? "المباريات" : "الإعدادات"}
-          </h2>
+          <h2>الإعدادات</h2>
 
           <p>
-            {tab === "matches"
-              ? "قسم المباريات قيد التجهيز."
-              : "إعدادات التطبيق ستتوفر قريباً."}
+            إعدادات التطبيق ستتوفر قريباً.
           </p>
         </section>
       )}
+
+      {/* شريط التنقل السفلي */}
 
       <nav className="bottom">
         <button
@@ -1112,6 +1373,8 @@ export default function Home() {
         </button>
       </nav>
 
+      {/* نافذة عدم الاتصال بالإنترنت */}
+
       {!isOnline && (
         <div className="offline-overlay">
           <div
@@ -1129,7 +1392,10 @@ export default function Home() {
               SABRI TV
             </div>
 
-            <h2 className="offline-title" id="offline-title">
+            <h2
+              className="offline-title"
+              id="offline-title"
+            >
               لا يوجد اتصال <span>بالإنترنت</span>
             </h2>
 
@@ -1156,7 +1422,7 @@ export default function Home() {
         </div>
       )}
 
-      {/* شاشة البداية بشعار SABRI TV */}
+      {/* شاشة بداية SABRI TV */}
 
       {showSplash && (
         <div
@@ -1171,6 +1437,7 @@ export default function Home() {
           />
         </div>
       )}
+
     </main>
   );
 }
