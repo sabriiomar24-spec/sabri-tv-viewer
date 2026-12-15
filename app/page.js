@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { supabase } from "../lib/supabase";
 
 export default function Home() {
@@ -25,7 +25,7 @@ export default function Home() {
   const [splashExiting, setSplashExiting] = useState(false);
 
   // تحميل القنوات
-  async function loadChannels() {
+  const loadChannels = useCallback(async () => {
     setLoading(true);
     setError("");
 
@@ -36,38 +36,73 @@ export default function Home() {
 
     if (error) {
       console.error("SABRI CHANNELS ERROR:", error);
-      setError("تعذر تحميل القنوات. تحقق من اتصال الإنترنت.");
+      setError(error.message);
     } else {
       setChannels(data || []);
     }
 
     setLoading(false);
-  }
+  }, []);
 
   // تحميل المباريات
-  async function loadMatches() {
+  const loadMatches = useCallback(async () => {
+    if (!navigator.onLine) {
+      setMatchesError("لا يوجد اتصال بالإنترنت.");
+      return;
+    }
+
     setMatchesLoading(true);
     setMatchesError("");
 
     const { data, error } = await supabase
       .from("matches")
-      .select("*")
+      .select(`
+        id,
+        team1_name,
+        team1_logo,
+        team2_name,
+        team2_logo,
+        competition,
+        match_date,
+        match_time,
+        channel_id
+      `)
       .order("match_date", { ascending: true })
       .order("match_time", { ascending: true });
 
+    console.log("SABRI MATCHES DATA:", data);
+    console.log("SABRI MATCHES ERROR:", error);
+
     if (error) {
-      console.error("SABRI MATCHES ERROR:", error);
-      setMatchesError("تعذر تحميل المباريات: " + error.message);
+      setMatches([]);
+      setMatchesError(
+        "تعذر تحميل المباريات: " +
+        error.message +
+        (error.code ? " (Code: " + error.code + ")" : "")
+      );
     } else {
       setMatches(data || []);
+      setMatchesError("");
     }
 
     setMatchesLoading(false);
-  }
+  }, []);
 
-  // مراقبة الاتصال بالإنترنت
+  // تحميل البيانات عند بدء التطبيق
   useEffect(() => {
+    loadChannels();
+    loadMatches();
+
     setIsOnline(navigator.onLine);
+
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("sabri-favorites") || "[]"
+      );
+      setFavorites(saved);
+    } catch {
+      setFavorites([]);
+    }
 
     function handleOnline() {
       setIsOnline(true);
@@ -82,25 +117,20 @@ export default function Home() {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    loadChannels();
-    loadMatches();
-
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem("sabri-favorites") || "[]"
-      );
-      setFavorites(saved);
-    } catch {
-      setFavorites([]);
-    }
-
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [loadChannels, loadMatches]);
 
-  // توقيت شاشة البداية
+  // إعادة تحميل المباريات عند الدخول إلى قسمها
+  useEffect(() => {
+    if (tab === "matches") {
+      loadMatches();
+    }
+  }, [tab, loadMatches]);
+
+  // شاشة البداية
   useEffect(() => {
     const exitTimer = setTimeout(() => {
       setSplashExiting(true);
@@ -167,11 +197,10 @@ export default function Home() {
     window.location.href = playerUrl;
   }
 
-  // تشغيل المباراة من خلال القناة المرتبطة بها
+  // تشغيل المباراة
   function openMatch(match) {
     const channel = channels.find(
-      (item) =>
-        Number(item.id) === Number(match.channel_id)
+      (item) => Number(item.id) === Number(match.channel_id)
     );
 
     if (!channel) {
@@ -197,8 +226,8 @@ export default function Home() {
         await navigator.clipboard.writeText(shareData.url);
         alert("تم نسخ رابط التطبيق!");
       }
-    } catch (error) {
-      if (error.name !== "AbortError") {
+    } catch (err) {
+      if (err.name !== "AbortError") {
         alert("تعذرت مشاركة الرابط.");
       }
     }
@@ -233,11 +262,8 @@ export default function Home() {
 
   return (
     <main className="app">
-
       <style jsx global>{`
-        * {
-          box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
 
         body {
           margin: 0;
@@ -246,24 +272,14 @@ export default function Home() {
           font-family: Arial, sans-serif;
         }
 
-        button,
-        input {
-          font: inherit;
-        }
-
-        button {
-          cursor: pointer;
-        }
+        button, input { font: inherit; }
+        button { cursor: pointer; }
 
         .app {
           min-height: 100vh;
           padding-bottom: 90px;
           background:
-            radial-gradient(
-              ellipse at top right,
-              #123a39 0%,
-              transparent 38%
-            ),
+            radial-gradient(ellipse at top right, #123a39 0%, transparent 38%),
             #080d18;
         }
 
@@ -275,11 +291,7 @@ export default function Home() {
           border-bottom: 1px solid #ffffff12;
         }
 
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-        }
+        .brand { display: flex; align-items: center; gap: 10px; }
 
         .brand-icon {
           width: 43px;
@@ -299,18 +311,8 @@ export default function Home() {
           letter-spacing: 1px;
         }
 
-        .brand-name span {
-          color: #18d6a2;
-        }
-
-        .live {
-          color: #18d6a2;
-          background: #18d6a218;
-          border: 1px solid #18d6a244;
-          border-radius: 30px;
-          padding: 7px 12px;
-          font-size: 12px;
-        }
+        .brand-name span,
+        .menu-heading strong span { color: #18d6a2; }
 
         .menu-button {
           background: transparent;
@@ -339,12 +341,6 @@ export default function Home() {
           padding: 25px 18px;
           box-shadow: -10px 0 35px #0008;
           overflow-y: auto;
-          animation: menuSlide 0.2s ease-out;
-        }
-
-        @keyframes menuSlide {
-          from { transform: translateX(100%); }
-          to { transform: translateX(0); }
         }
 
         .menu-heading {
@@ -354,13 +350,7 @@ export default function Home() {
           margin-bottom: 30px;
         }
 
-        .menu-heading strong {
-          font-size: 21px;
-        }
-
-        .menu-heading strong span {
-          color: #19d6a2;
-        }
+        .menu-heading strong { font-size: 21px; }
 
         .menu-close {
           background: transparent;
@@ -369,11 +359,7 @@ export default function Home() {
           font-size: 25px;
         }
 
-        .menu-caption {
-          color: #8d9daf;
-          font-size: 12px;
-          margin-bottom: 10px;
-        }
+        .menu-caption { color: #8d9daf; font-size: 12px; }
 
         .menu-link {
           display: flex;
@@ -390,11 +376,7 @@ export default function Home() {
           font-size: 15px;
         }
 
-        .menu-icon {
-          font-size: 21px;
-          width: 28px;
-          text-align: center;
-        }
+        .menu-icon { font-size: 21px; width: 28px; }
 
         .menu-footer {
           color: #718198;
@@ -422,21 +404,9 @@ export default function Home() {
           color: #ffffff12;
         }
 
-        .hero small {
-          color: #20dfad;
-          font-weight: bold;
-        }
-
-        .hero h1 {
-          font-size: 25px;
-          margin: 12px 0 8px;
-        }
-
-        .hero p {
-          color: #bdcbd2;
-          font-size: 13px;
-          margin: 0;
-        }
+        .hero small { color: #20dfad; font-weight: bold; }
+        .hero h1 { font-size: 25px; margin: 12px 0 8px; }
+        .hero p { color: #bdcbd2; font-size: 13px; margin: 0; }
 
         .search {
           margin: 0 16px 22px;
@@ -458,9 +428,7 @@ export default function Home() {
           direction: rtl;
         }
 
-        .search input::placeholder {
-          color: #8190a4;
-        }
+        .search input::placeholder { color: #8190a4; }
 
         .section-head {
           display: flex;
@@ -469,15 +437,8 @@ export default function Home() {
           margin: 0 17px 14px;
         }
 
-        .section-head h2 {
-          font-size: 18px;
-          margin: 0;
-        }
-
-        .count {
-          color: #19d6a2;
-          font-size: 12px;
-        }
+        .section-head h2 { font-size: 18px; margin: 0; }
+        .count { color: #19d6a2; font-size: 12px; }
 
         .categories {
           display: flex;
@@ -487,9 +448,7 @@ export default function Home() {
           scrollbar-width: none;
         }
 
-        .categories::-webkit-scrollbar {
-          display: none;
-        }
+        .categories::-webkit-scrollbar { display: none; }
 
         .category {
           white-space: nowrap;
@@ -531,11 +490,9 @@ export default function Home() {
           gap: 10px;
         }
 
-        .channel:active {
-          transform: scale(.97);
-        }
+        .channel:active { transform: scale(.97); }
 
-        .logo {
+        .logo, .logo-placeholder {
           width: 65px;
           height: 65px;
           object-fit: contain;
@@ -543,9 +500,6 @@ export default function Home() {
         }
 
         .logo-placeholder {
-          width: 65px;
-          height: 65px;
-          border-radius: 15px;
           display: grid;
           place-items: center;
           background: #23364b;
@@ -560,10 +514,7 @@ export default function Home() {
           overflow-wrap: anywhere;
         }
 
-        .play-label {
-          color: #19d6a2;
-          font-size: 10px;
-        }
+        .play-label { color: #19d6a2; font-size: 10px; }
 
         .heart {
           position: absolute;
@@ -577,15 +528,14 @@ export default function Home() {
           z-index: 2;
         }
 
-        .heart.selected {
-          color: #ff6584;
-        }
+        .heart.selected { color: #ff6584; }
 
-        .message {
+        .message, .match-empty {
           text-align: center;
-          padding: 45px 15px;
+          padding: 40px 15px;
           color: #aab8c8;
           grid-column: 1 / -1;
+          line-height: 1.9;
         }
 
         .retry {
@@ -595,6 +545,7 @@ export default function Home() {
           border-radius: 10px;
           background: #18c99a;
           color: #061a15;
+          font-weight: bold;
         }
 
         .bottom {
@@ -623,13 +574,8 @@ export default function Home() {
           min-width: 58px;
         }
 
-        .nav span:first-child {
-          font-size: 21px;
-        }
-
-        .nav.active {
-          color: #19d6a2;
-        }
+        .nav span:first-child { font-size: 21px; }
+        .nav.active { color: #19d6a2; }
 
         .placeholder-page {
           margin: 25px 16px;
@@ -639,8 +585,6 @@ export default function Home() {
           background: #151f30;
           color: #b8c5d3;
         }
-
-        /* تصميم المباريات */
 
         .matches-list {
           padding: 0 15px;
@@ -680,8 +624,7 @@ export default function Home() {
           min-width: 0;
         }
 
-        .match-team img,
-        .match-team-placeholder {
+        .match-team img, .match-team-placeholder {
           width: 65px;
           height: 65px;
           object-fit: contain;
@@ -732,14 +675,6 @@ export default function Home() {
           font-size: 14px;
         }
 
-        .match-empty {
-          text-align: center;
-          padding: 45px 15px;
-          color: #aab8c8;
-        }
-
-        /* نافذة عدم الاتصال بالإنترنت */
-
         .offline-overlay {
           position: fixed;
           inset: 0;
@@ -750,12 +685,6 @@ export default function Home() {
           align-items: center;
           justify-content: center;
           padding: 20px;
-          animation: offlineFade 0.25s ease;
-        }
-
-        @keyframes offlineFade {
-          from { opacity: 0; }
-          to { opacity: 1; }
         }
 
         .offline-modal {
@@ -767,20 +696,6 @@ export default function Home() {
           padding: 30px 22px 25px;
           text-align: center;
           box-shadow: 0 0 40px #00d6a222;
-          position: relative;
-          overflow: hidden;
-        }
-
-        .offline-modal::before {
-          content: "";
-          position: absolute;
-          width: 230px;
-          height: 230px;
-          background: #0bd5a015;
-          border-radius: 50%;
-          top: -140px;
-          left: -90px;
-          pointer-events: none;
         }
 
         .offline-symbol {
@@ -794,13 +709,9 @@ export default function Home() {
           justify-content: center;
           margin: 0 auto 23px;
           position: relative;
-          box-shadow: 0 0 25px #08c9e633;
         }
 
-        .offline-symbol span {
-          font-size: 61px;
-          line-height: 1;
-        }
+        .offline-symbol span { font-size: 61px; }
 
         .offline-cross {
           position: absolute;
@@ -809,7 +720,6 @@ export default function Home() {
           border-radius: 10px;
           background: #ff475e;
           transform: rotate(-45deg);
-          box-shadow: 0 0 10px #ff475e88;
         }
 
         .offline-tv {
@@ -821,16 +731,14 @@ export default function Home() {
         }
 
         .offline-title {
-          color: #ffffff;
+          color: white;
           font-size: 25px;
           font-weight: 900;
           margin: 0 0 18px;
           line-height: 1.5;
         }
 
-        .offline-title span {
-          color: #19d6a2;
-        }
+        .offline-title span { color: #19d6a2; }
 
         .offline-text {
           color: #d1dbea;
@@ -848,11 +756,6 @@ export default function Home() {
           color: #05251e;
           font-size: 17px;
           font-weight: 900;
-          box-shadow: 0 7px 24px #00d6a033;
-        }
-
-        .offline-retry:active {
-          transform: scale(.98);
         }
 
         .offline-footer {
@@ -863,37 +766,6 @@ export default function Home() {
           font-weight: bold;
         }
 
-        @media (max-width: 360px) {
-          .offline-modal {
-            padding: 25px 17px 22px;
-          }
-
-          .offline-title {
-            font-size: 22px;
-          }
-
-          .offline-text {
-            font-size: 14px;
-          }
-        }
-
-        @media (min-width: 650px) {
-          .app {
-            max-width: 900px;
-            margin: auto;
-          }
-
-          .grid {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-          }
-
-          .hero {
-            padding: 35px;
-          }
-        }
-
-        /* شاشة بداية SABRI TV */
-
         .splash-screen {
           position: fixed;
           inset: 0;
@@ -902,11 +774,7 @@ export default function Home() {
           align-items: center;
           justify-content: center;
           background: #000;
-          opacity: 1;
-          visibility: visible;
-          transition:
-            opacity 0.7s ease,
-            visibility 0.7s ease;
+          transition: opacity .7s ease, visibility .7s ease;
         }
 
         .splash-screen.is-exiting {
@@ -920,48 +788,28 @@ export default function Home() {
           max-width: 65vw;
           max-height: 65vw;
           object-fit: contain;
-          opacity: 0;
-          transform: scale(0.82);
-          animation:
-            splashLogoIn 0.9s ease-out forwards,
-            splashGlow 1.7s ease-in-out 0.9s infinite alternate;
+          animation: splashLogoIn .9s ease-out forwards;
         }
 
         @keyframes splashLogoIn {
-          0% {
-            opacity: 0;
-            transform: scale(0.82);
-          }
-          100% {
-            opacity: 1;
-            transform: scale(1);
-          }
+          from { opacity: 0; transform: scale(.82); }
+          to { opacity: 1; transform: scale(1); }
         }
 
-        @keyframes splashGlow {
-          from {
-            filter:
-              drop-shadow(0 0 8px #087bff)
-              drop-shadow(0 0 15px #00d9ff);
-          }
-          to {
-            filter:
-              drop-shadow(0 0 22px #087bff)
-              drop-shadow(0 0 38px #00d9ff);
-          }
+        @media (max-width: 360px) {
+          .offline-modal { padding: 25px 17px 22px; }
+          .offline-title { font-size: 22px; }
+          .offline-text { font-size: 14px; }
         }
 
-        @media (prefers-reduced-motion: reduce) {
-          .splash-logo {
-            animation: none;
-            opacity: 1;
-            transform: none;
-          }
+        @media (min-width: 650px) {
+          .app { max-width: 900px; margin: auto; }
+          .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+          .hero { padding: 35px; }
         }
       `}</style>
 
       {/* الشريط العلوي */}
-
       <header className="topbar">
         <div className="brand">
           <div className="brand-icon">S</div>
@@ -980,7 +828,6 @@ export default function Home() {
       </header>
 
       {/* القائمة الجانبية */}
-
       {menuOpen && (
         <>
           <div
@@ -997,21 +844,14 @@ export default function Home() {
               <button
                 className="menu-close"
                 onClick={() => setMenuOpen(false)}
-                aria-label="إغلاق القائمة"
               >
                 ✕
               </button>
             </div>
 
-            <p className="menu-caption">
-              تواصل معنا وتابعنا
-            </p>
+            <p className="menu-caption">تواصل معنا وتابعنا</p>
 
-            <a
-              className="menu-link"
-              href="mailto:sabriiomar24@gmail.com"
-              onClick={() => setMenuOpen(false)}
-            >
+            <a className="menu-link" href="mailto:sabriiomar24@gmail.com">
               <span className="menu-icon">✉️</span>
               Contact Us
             </a>
@@ -1021,7 +861,6 @@ export default function Home() {
               href="https://www.facebook.com/omar.sabri.525975"
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setMenuOpen(false)}
             >
               <span className="menu-icon">📘</span>
               Facebook
@@ -1032,7 +871,6 @@ export default function Home() {
               href="https://www.instagram.com/sabri_.omar?hvrq=cGdrazlsdjlkN2t1"
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setMenuOpen(false)}
             >
               <span className="menu-icon">📸</span>
               Instagram
@@ -1043,7 +881,6 @@ export default function Home() {
               href="https://youtube.com/@rihlla?si=LuMXTE3d3uCXcECvv"
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setMenuOpen(false)}
             >
               <span className="menu-icon">▶️</span>
               YouTube
@@ -1054,7 +891,6 @@ export default function Home() {
               href="https://x.com/AlrqmyAlsh35864"
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => setMenuOpen(false)}
             >
               <span className="menu-icon">𝕏</span>
               X
@@ -1071,32 +907,24 @@ export default function Home() {
               Share App
             </button>
 
-            <a
-              className="menu-link"
-              href="/privacy"
-              onClick={() => setMenuOpen(false)}
-            >
+            <a className="menu-link" href="/privacy">
               <span className="menu-icon">🛡️</span>
               Privacy Policy
             </a>
 
-            <p className="menu-footer">
-              SABRI TV © 2026
-            </p>
+            <p className="menu-footer">SABRI TV © 2026</p>
           </aside>
         </>
       )}
 
       {/* الواجهة الرئيسية */}
-
       <section className="hero">
         <small>WELCOME TO SABRI TV</small>
         <h1>عالمك التلفزيوني في مكان واحد</h1>
         <p>اكتشف قنواتك المفضلة واستمتع بالمشاهدة</p>
       </section>
 
-      {/* القنوات والمباريات */}
-
+      {/* القنوات والمفضلة */}
       {tab === "home" || tab === "favorites" ? (
         <>
           <div className="search">
@@ -1110,14 +938,9 @@ export default function Home() {
 
           <div className="section-head">
             <h2>
-              {tab === "favorites"
-                ? "قنواتي المفضلة"
-                : "القنوات التلفزيونية"}
+              {tab === "favorites" ? "قنواتي المفضلة" : "القنوات التلفزيونية"}
             </h2>
-
-            <span className="count">
-              {visibleChannels.length} قناة
-            </span>
+            <span className="count">{visibleChannels.length} قناة</span>
           </div>
 
           {tab === "home" && (
@@ -1125,9 +948,7 @@ export default function Home() {
               {categories.map((item) => (
                 <button
                   key={item}
-                  className={`category ${
-                    category === item ? "active" : ""
-                  }`}
+                  className={`category ${category === item ? "active" : ""}`}
                   onClick={() => setCategory(item)}
                 >
                   {item}
@@ -1138,19 +959,14 @@ export default function Home() {
 
           <section className="grid">
             {loading && (
-              <div className="message">
-                جارٍ تحميل القنوات...
-              </div>
+              <div className="message">جارٍ تحميل القنوات...</div>
             )}
 
             {!loading && error && (
               <div className="message">
-                {error}
+                تعذر تحميل القنوات: {error}
                 <br />
-                <button
-                  className="retry"
-                  onClick={loadChannels}
-                >
+                <button className="retry" onClick={loadChannels}>
                   إعادة المحاولة
                 </button>
               </div>
@@ -1170,9 +986,7 @@ export default function Home() {
                 <div className="channel" key={channel.id}>
                   <button
                     className={`heart ${
-                      favorites.includes(channel.id)
-                        ? "selected"
-                        : ""
+                      favorites.includes(channel.id) ? "selected" : ""
                     }`}
                     onClick={() => toggleFavorite(channel.id)}
                     aria-label="إضافة إلى المفضلة"
@@ -1198,18 +1012,11 @@ export default function Home() {
                         alt={channel.name || "Channel"}
                       />
                     ) : (
-                      <div className="logo-placeholder">
-                        📺
-                      </div>
+                      <div className="logo-placeholder">📺</div>
                     )}
 
-                    <span className="channel-name">
-                      {channel.name}
-                    </span>
-
-                    <span className="play-label">
-                      ▶ مشاهدة الآن
-                    </span>
+                    <span className="channel-name">{channel.name}</span>
+                    <span className="play-label">▶ مشاهدة الآن</span>
                   </button>
                 </div>
               ))}
@@ -1219,44 +1026,44 @@ export default function Home() {
         <>
           <div className="section-head" style={{ marginTop: 25 }}>
             <h2>⚽ المباريات</h2>
+            <span className="count">{matches.length} مباراة</span>
+          </div>
 
-            <span className="count">
-              {matches.length} مباراة
-            </span>
+          <div style={{ textAlign: "center", margin: "0 15px 15px" }}>
+            <button
+              className="retry"
+              onClick={loadMatches}
+              disabled={matchesLoading}
+            >
+              {matchesLoading ? "جارٍ التحديث..." : "↻ تحديث المباريات"}
+            </button>
           </div>
 
           {matchesLoading ? (
-            <div className="match-empty">
-              جارٍ تحميل المباريات...
-            </div>
+            <div className="match-empty">جارٍ تحميل المباريات...</div>
           ) : matchesError ? (
             <div className="match-empty">
               {matchesError}
               <br />
-              <button
-                className="retry"
-                onClick={loadMatches}
-              >
+              <button className="retry" onClick={loadMatches}>
                 إعادة المحاولة
               </button>
             </div>
           ) : matches.length === 0 ? (
             <div className="match-empty">
               لا توجد مباريات حالياً.
+              <br />
+              تحقق من إضافة المباراة في لوحة الإدارة.
             </div>
           ) : (
             <section className="matches-list">
               {matches.map((match) => {
                 const channel = channels.find(
-                  (item) =>
-                    Number(item.id) === Number(match.channel_id)
+                  (item) => Number(item.id) === Number(match.channel_id)
                 );
 
                 return (
-                  <article
-                    className="match-card"
-                    key={match.id}
-                  >
+                  <article className="match-card" key={match.id}>
                     <div className="match-competition">
                       {match.competition || "مباراة"}
                     </div>
@@ -1264,35 +1071,21 @@ export default function Home() {
                     <div className="match-teams">
                       <div className="match-team">
                         {match.team1_logo ? (
-                          <img
-                            src={match.team1_logo}
-                            alt={match.team1_name}
-                          />
+                          <img src={match.team1_logo} alt={match.team1_name} />
                         ) : (
-                          <div className="match-team-placeholder">
-                            ⚽
-                          </div>
+                          <div className="match-team-placeholder">⚽</div>
                         )}
-
                         <strong>{match.team1_name}</strong>
                       </div>
 
-                      <div className="match-vs">
-                        VS
-                      </div>
+                      <div className="match-vs">VS</div>
 
                       <div className="match-team">
                         {match.team2_logo ? (
-                          <img
-                            src={match.team2_logo}
-                            alt={match.team2_name}
-                          />
+                          <img src={match.team2_logo} alt={match.team2_name} />
                         ) : (
-                          <div className="match-team-placeholder">
-                            ⚽
-                          </div>
+                          <div className="match-team-placeholder">⚽</div>
                         )}
-
                         <strong>{match.team2_name}</strong>
                       </div>
                     </div>
@@ -1300,12 +1093,13 @@ export default function Home() {
                     <div className="match-details">
                       📅 {match.match_date}
                       <br />
-                      🕒 {match.match_time?.slice(0, 5)}
+                      🕒 {match.match_time
+                        ? String(match.match_time).slice(0, 5)
+                        : "--:--"}
                     </div>
 
                     <div className="match-channel">
-                      📺 القناة الناقلة:{" "}
-                      {channel?.name || "غير متوفرة"}
+                      📺 القناة الناقلة: {channel?.name || "غير متوفرة"}
                     </div>
 
                     <button
@@ -1322,20 +1116,13 @@ export default function Home() {
         </>
       ) : (
         <section className="placeholder-page">
-          <div style={{ fontSize: 45 }}>
-            ⚙️
-          </div>
-
+          <div style={{ fontSize: 45 }}>⚙️</div>
           <h2>الإعدادات</h2>
-
-          <p>
-            إعدادات التطبيق ستتوفر قريباً.
-          </p>
+          <p>إعدادات التطبيق ستتوفر قريباً.</p>
         </section>
       )}
 
       {/* شريط التنقل السفلي */}
-
       <nav className="bottom">
         <button
           className={`nav ${tab === "home" ? "active" : ""}`}
@@ -1374,28 +1161,17 @@ export default function Home() {
       </nav>
 
       {/* نافذة عدم الاتصال بالإنترنت */}
-
       {!isOnline && (
         <div className="offline-overlay">
-          <div
-            className="offline-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="offline-title"
-          >
+          <div className="offline-modal" role="dialog" aria-modal="true">
             <div className="offline-symbol">
               <span>📶</span>
               <div className="offline-cross" />
             </div>
 
-            <div className="offline-tv">
-              SABRI TV
-            </div>
+            <div className="offline-tv">SABRI TV</div>
 
-            <h2
-              className="offline-title"
-              id="offline-title"
-            >
+            <h2 className="offline-title">
               لا يوجد اتصال <span>بالإنترنت</span>
             </h2>
 
@@ -1408,36 +1184,21 @@ export default function Home() {
               يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.
             </p>
 
-            <button
-              className="offline-retry"
-              onClick={retryConnection}
-            >
+            <button className="offline-retry" onClick={retryConnection}>
               ↻ إعادة المحاولة
             </button>
 
-            <div className="offline-footer">
-              S A B R I&nbsp; T V
-            </div>
+            <div className="offline-footer">S A B R I&nbsp; T V</div>
           </div>
         </div>
       )}
 
-      {/* شاشة بداية SABRI TV */}
-
+      {/* شاشة البداية */}
       {showSplash && (
-        <div
-          className={`splash-screen ${
-            splashExiting ? "is-exiting" : ""
-          }`}
-        >
-          <img
-            src="/logo.jpg"
-            alt="SABRI TV"
-            className="splash-logo"
-          />
+        <div className={`splash-screen ${splashExiting ? "is-exiting" : ""}`}>
+          <img src="/logo.jpg" alt="SABRI TV" className="splash-logo" />
         </div>
       )}
-
     </main>
   );
 }
