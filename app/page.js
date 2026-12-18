@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { supabase } from "../lib/supabase";
 
 export default function Home() {
@@ -9,6 +9,7 @@ export default function Home() {
   const [matches, setMatches] = useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [channelsLoadingMore, setChannelsLoadingMore] = useState(false);
   const [matchesLoading, setMatchesLoading] = useState(false);
 
   const [error, setError] = useState("");
@@ -25,6 +26,10 @@ export default function Home() {
   const [language, setLanguage] = useState("ar");
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
 
+  const channelsRequest = useRef(0);
+  const matchesRequest = useRef(0);
+  const matchesLoaded = useRef(false);
+
   const isArabic = language === "ar";
 
   const t = {
@@ -37,6 +42,7 @@ export default function Home() {
     myFavorites: isArabic ? "قنواتي المفضلة" : "My Favorites",
     search: isArabic ? "ابحث عن قناة..." : "Search channels...",
     loading: isArabic ? "جارٍ تحميل القنوات..." : "Loading channels...",
+    loadingMore: isArabic ? "جارٍ تحميل المزيد من القنوات..." : "Loading more channels...",
     retry: isArabic ? "إعادة المحاولة" : "Try Again",
     noChannels: isArabic ? "لا توجد قنوات مطابقة حالياً." : "No matching channels found.",
     noFavorites: isArabic ? "لم تضف أي قناة إلى المفضلة بعد." : "You haven't added any favorites yet.",
@@ -77,7 +83,7 @@ export default function Home() {
     madeIn: "MADE IN: TASGUINT OUNEINE",
   };
 
-  // تحميل الإعدادات المحفوظة قبل إظهار الصفحة
+  // تحميل الإعدادات المحفوظة
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem("sabri-theme");
@@ -103,29 +109,69 @@ export default function Home() {
     setPreferencesLoaded(true);
   }, []);
 
-  // تحميل القنوات
+  // تحميل القنوات على دفعات
   const loadChannels = useCallback(async () => {
-    setLoading(true);
+    const requestId = ++channelsRequest.current;
+    const pageSize = 60;
+
     setError("");
 
-    const { data, error } = await supabase
-      .from("channels")
-      .select("*")
-      .order("name", { ascending: true });
-
-    if (error) {
-      console.error("SABRI CHANNELS ERROR:", error);
-      setError(error.message);
-    } else {
-      setChannels(data || []);
+    if (channelsRequest.current === requestId && channels.length === 0) {
+      setLoading(true);
     }
 
-    setLoading(false);
-  }, []);
+    setChannelsLoadingMore(false);
 
-  // تحميل المباريات
-  const loadMatches = useCallback(async () => {
-    if (!navigator.onLine) {
+    let offset = 0;
+    let firstPage = true;
+
+    try {
+      while (true) {
+        const { data, error } = await supabase
+          .from("channels")
+          .select("*")
+          .order("name", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (requestId !== channelsRequest.current) return;
+
+        if (error) {
+          throw error;
+        }
+
+        const batch = data || [];
+
+        if (firstPage) {
+          setChannels(batch);
+          setLoading(false);
+          firstPage = false;
+        } else if (batch.length > 0) {
+          setChannels((previous) => [...previous, ...batch]);
+        }
+
+        if (batch.length < pageSize) {
+          break;
+        }
+
+        setChannelsLoadingMore(true);
+        offset += pageSize;
+      }
+    } catch (err) {
+      if (requestId !== channelsRequest.current) return;
+
+      console.error("SABRI CHANNELS ERROR:", err);
+      setError(err.message || "Unable to load channels.");
+    } finally {
+      if (requestId === channelsRequest.current) {
+        setLoading(false);
+        setChannelsLoadingMore(false);
+      }
+    }
+  }, [channels.length]);
+
+  // تحميل المباريات عند الحاجة فقط
+  const loadMatches = useCallback(async (forceRefresh = false) => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
       setMatchesError(
         language === "ar"
           ? "لا يوجد اتصال بالإنترنت."
@@ -133,6 +179,12 @@ export default function Home() {
       );
       return;
     }
+
+    if (matchesLoaded.current && !forceRefresh) {
+      return;
+    }
+
+    const requestId = ++matchesRequest.current;
 
     setMatchesLoading(true);
     setMatchesError("");
@@ -153,11 +205,14 @@ export default function Home() {
       .order("match_date", { ascending: true })
       .order("match_time", { ascending: true });
 
+    if (requestId !== matchesRequest.current) return;
+
     console.log("SABRI MATCHES DATA:", data);
     console.log("SABRI MATCHES ERROR:", error);
 
     if (error) {
       setMatches([]);
+      matchesLoaded.current = false;
       setMatchesError(
         "Unable to load matches: " +
         error.message +
@@ -165,23 +220,26 @@ export default function Home() {
       );
     } else {
       setMatches(data || []);
+      matchesLoaded.current = true;
       setMatchesError("");
     }
 
     setMatchesLoading(false);
   }, [language]);
 
-  // تحميل البيانات ومراقبة الإنترنت
+  // تحميل القنوات فقط عند فتح الموقع
   useEffect(() => {
     loadChannels();
-    loadMatches();
 
     setIsOnline(navigator.onLine);
 
     function handleOnline() {
       setIsOnline(true);
       loadChannels();
-      loadMatches();
+
+      if (tab === "matches") {
+        loadMatches(true);
+      }
     }
 
     function handleOffline() {
@@ -192,11 +250,15 @@ export default function Home() {
     window.addEventListener("offline", handleOffline);
 
     return () => {
+      channelsRequest.current++;
+      matchesRequest.current++;
+
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [loadChannels, loadMatches]);
+  }, [loadChannels]);
 
+  // تحميل المباريات عند فتح قسمها
   useEffect(() => {
     if (tab === "matches") {
       loadMatches();
@@ -221,7 +283,10 @@ export default function Home() {
 
     setIsOnline(true);
     loadChannels();
-    loadMatches();
+
+    if (tab === "matches") {
+      loadMatches(true);
+    }
   }
 
   function toggleFavorite(id) {
@@ -299,17 +364,19 @@ export default function Home() {
     return ["__all__", ...new Set(values)];
   }, [channels]);
 
-  const visibleChannels = channels.filter((channel) => {
-    const name = (channel.name || "").toLowerCase();
-    const query = search.toLowerCase();
-    const matchesSearch = name.includes(query);
+  const visibleChannels = useMemo(() => {
+    return channels.filter((channel) => {
+      const name = (channel.name || "").toLowerCase();
+      const query = search.toLowerCase();
+      const matchesSearch = name.includes(query);
 
-    const group = channel.country || channel.category || channel.group_title;
-    const matchesCategory = category === "__all__" || group === category;
-    const matchesTab = tab !== "favorites" || favorites.includes(channel.id);
+      const group = channel.country || channel.category || channel.group_title;
+      const matchesCategory = category === "__all__" || group === category;
+      const matchesTab = tab !== "favorites" || favorites.includes(channel.id);
 
-    return matchesSearch && matchesCategory && matchesTab;
-  });
+      return matchesSearch && matchesCategory && matchesTab;
+    });
+  }, [channels, search, category, tab, favorites]);
 
   return (
     <main
@@ -356,8 +423,6 @@ export default function Home() {
           padding-bottom: calc(85px + env(safe-area-inset-bottom));
           background: var(--bg);
           color: var(--text);
-
-          /* إخفاء الصفحة أثناء تحميل الإعدادات */
           opacity: 0;
           visibility: hidden;
         }
@@ -369,12 +434,8 @@ export default function Home() {
         }
 
         @keyframes sabriPageEnter {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
+          from { opacity: 0; }
+          to { opacity: 1; }
         }
 
         .app.light-theme {
@@ -1268,11 +1329,11 @@ export default function Home() {
           </div>
 
           <section className="grid">
-            {loading && (
+            {loading && channels.length === 0 && (
               <div className="message">{t.loading}</div>
             )}
 
-            {!loading && error && (
+            {!loading && error && channels.length === 0 && (
               <div className="message">
                 {error}
                 <br />
@@ -1282,47 +1343,59 @@ export default function Home() {
               </div>
             )}
 
+            {visibleChannels.map((channel) => (
+              <div className="channel" key={channel.id}>
+                <button
+                  className={`heart ${
+                    favorites.includes(channel.id) ? "selected" : ""
+                  }`}
+                  onClick={() => toggleFavorite(channel.id)}
+                  aria-label="Add to favorites"
+                >
+                  {favorites.includes(channel.id) ? "♥" : "♡"}
+                </button>
+
+                <button
+                  className="channel-open"
+                  onClick={() => openChannel(channel)}
+                >
+                  {channel.logo || channel.logo_url ? (
+                    <img
+                      className="logo"
+                      src={channel.logo || channel.logo_url}
+                      alt={channel.name || "Channel"}
+                      width="65"
+                      height="65"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    <div className="logo-placeholder">📺</div>
+                  )}
+
+                  <span className="channel-name">{channel.name}</span>
+                  <span className="play-label">▶ {t.watchNow}</span>
+                </button>
+              </div>
+            ))}
+
+            {channelsLoadingMore && (
+              <div className="message">{t.loadingMore}</div>
+            )}
+
             {!loading && !error && visibleChannels.length === 0 && (
               <div className="message">{t.noChannels}</div>
             )}
 
-            {!loading &&
-              !error &&
-              visibleChannels.map((channel) => (
-                <div className="channel" key={channel.id}>
-                  <button
-                    className={`heart ${
-                      favorites.includes(channel.id) ? "selected" : ""
-                    }`}
-                    onClick={() => toggleFavorite(channel.id)}
-                    aria-label="Add to favorites"
-                  >
-                    {favorites.includes(channel.id) ? "♥" : "♡"}
-                  </button>
-
-                  <button
-                    className="channel-open"
-                    onClick={() => openChannel(channel)}
-                  >
-                    {channel.logo || channel.logo_url ? (
-                      <img
-                        className="logo"
-                        src={channel.logo || channel.logo_url}
-                        alt={channel.name || "Channel"}
-                        width="65"
-                        height="65"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    ) : (
-                      <div className="logo-placeholder">📺</div>
-                    )}
-
-                    <span className="channel-name">{channel.name}</span>
-                    <span className="play-label">▶ {t.watchNow}</span>
-                  </button>
-                </div>
-              ))}
+            {!loading && error && channels.length > 0 && (
+              <div className="message">
+                {error}
+                <br />
+                <button className="retry" onClick={loadChannels}>
+                  {t.retry}
+                </button>
+              </div>
+            )}
           </section>
         </>
       )}
@@ -1345,7 +1418,7 @@ export default function Home() {
           </div>
 
           <section className="grid">
-            {loading ? (
+            {loading && channels.length === 0 ? (
               <div className="message">{t.loading}</div>
             ) : visibleChannels.length === 0 ? (
               <div className="message">{t.noFavorites}</div>
@@ -1401,20 +1474,20 @@ export default function Home() {
           <div style={{ textAlign: "center", margin: "0 15px 15px" }}>
             <button
               className="retry"
-              onClick={loadMatches}
+              onClick={() => loadMatches(true)}
               disabled={matchesLoading}
             >
               {matchesLoading ? t.updating : "↻ " + t.refresh}
             </button>
           </div>
 
-          {matchesLoading ? (
+          {matchesLoading && matches.length === 0 ? (
             <div className="match-empty">{t.loadingMatches}</div>
           ) : matchesError ? (
             <div className="match-empty">
               {matchesError}
               <br />
-              <button className="retry" onClick={loadMatches}>
+              <button className="retry" onClick={() => loadMatches(true)}>
                 {t.retry}
               </button>
             </div>
