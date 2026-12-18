@@ -27,7 +27,6 @@ export default function Home() {
 
   const isArabic = language === "ar";
 
-  // النصوص العربية والإنجليزية
   const t = {
     home: isArabic ? "الرئيسية" : "Home",
     matches: isArabic ? "المباريات" : "Matches",
@@ -50,8 +49,6 @@ export default function Home() {
     competition: isArabic ? "مباراة" : "Match",
     channel: isArabic ? "القناة الناقلة:" : "Broadcast channel:",
     unavailable: isArabic ? "غير متوفرة" : "Unavailable",
-    date: isArabic ? "التاريخ" : "Date",
-    time: isArabic ? "الوقت" : "Time",
     appearance: isArabic ? "المظهر" : "Appearance",
     dark: isArabic ? "ليلي" : "Dark",
     light: isArabic ? "نهاري" : "Light",
@@ -80,7 +77,7 @@ export default function Home() {
     madeIn: "MADE IN: TASGUINT OUNEINE",
   };
 
-  // تحميل الإعدادات المحفوظة
+  // تحميل الإعدادات المحفوظة قبل إظهار الصفحة
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem("sabri-theme");
@@ -200,26 +197,22 @@ export default function Home() {
     };
   }, [loadChannels, loadMatches]);
 
-  // تحديث المباريات عند فتح قسمها
   useEffect(() => {
     if (tab === "matches") {
       loadMatches();
     }
   }, [tab, loadMatches]);
 
-  // حفظ المظهر
   function changeTheme(value) {
     setTheme(value);
     localStorage.setItem("sabri-theme", value);
   }
 
-  // حفظ اللغة
   function changeLanguage(value) {
     setLanguage(value);
     localStorage.setItem("sabri-language", value);
   }
 
-  // إعادة المحاولة
   function retryConnection() {
     if (!navigator.onLine) {
       setIsOnline(false);
@@ -231,31 +224,24 @@ export default function Home() {
     loadMatches();
   }
 
-  // المفضلة
   function toggleFavorite(id) {
     setFavorites((old) => {
       const next = old.includes(id)
         ? old.filter((item) => item !== id)
         : [...old, id];
 
-      localStorage.setItem(
-        "sabri-favorites",
-        JSON.stringify(next)
-      );
-
+      localStorage.setItem("sabri-favorites", JSON.stringify(next));
       return next;
     });
   }
 
-  // تشغيل القناة
   function openChannel(channel) {
     if (!navigator.onLine) {
       setIsOnline(false);
       return;
     }
 
-    const url =
-      channel.url || channel.stream_url || channel.link;
+    const url = channel.url || channel.stream_url || channel.link;
 
     if (!url) {
       alert(t.channelUnavailable);
@@ -271,7 +257,6 @@ export default function Home() {
     window.location.href = playerUrl;
   }
 
-  // تشغيل المباراة
   function openMatch(match) {
     const channel = channels.find(
       (item) => Number(item.id) === Number(match.channel_id)
@@ -285,7 +270,6 @@ export default function Home() {
     openChannel(channel);
   }
 
-  // مشاركة التطبيق
   async function shareApp() {
     const shareData = {
       title: "SABRI TV",
@@ -307,7 +291,6 @@ export default function Home() {
     }
   }
 
-  // التصنيفات
   const categories = useMemo(() => {
     const values = channels
       .map((c) => c.country || c.category || c.group_title)
@@ -316,33 +299,31 @@ export default function Home() {
     return ["__all__", ...new Set(values)];
   }, [channels]);
 
-  // القنوات الظاهرة
   const visibleChannels = channels.filter((channel) => {
     const name = (channel.name || "").toLowerCase();
     const query = search.toLowerCase();
     const matchesSearch = name.includes(query);
 
-    const group =
-      channel.country || channel.category || channel.group_title;
-
-    const matchesCategory =
-      category === "__all__" || group === category;
-
-    const matchesTab =
-      tab !== "favorites" || favorites.includes(channel.id);
+    const group = channel.country || channel.category || channel.group_title;
+    const matchesCategory = category === "__all__" || group === category;
+    const matchesTab = tab !== "favorites" || favorites.includes(channel.id);
 
     return matchesSearch && matchesCategory && matchesTab;
   });
 
   return (
     <main
-      className={`app ${theme === "light" ? "light-theme" : "dark-theme"}`}
+      className={`app ${theme === "light" ? "light-theme" : "dark-theme"} ${preferencesLoaded ? "page-ready" : ""}`}
       dir={isArabic ? "rtl" : "ltr"}
       lang={language}
     >
       <style jsx global>{`
         * {
           box-sizing: border-box;
+        }
+
+        html {
+          background: #080808;
         }
 
         body {
@@ -375,7 +356,25 @@ export default function Home() {
           padding-bottom: calc(85px + env(safe-area-inset-bottom));
           background: var(--bg);
           color: var(--text);
-          transition: background .25s, color .25s;
+
+          /* إخفاء الصفحة أثناء تحميل الإعدادات */
+          opacity: 0;
+          visibility: hidden;
+        }
+
+        .app.page-ready {
+          opacity: 1;
+          visibility: visible;
+          animation: sabriPageEnter .35s ease-out both;
+        }
+
+        @keyframes sabriPageEnter {
+          from {
+            opacity: 0;
+          }
+          to {
+            opacity: 1;
+          }
         }
 
         .app.light-theme {
@@ -422,7 +421,8 @@ export default function Home() {
           color: var(--text);
         }
 
-        .brand-name span {
+        .brand-name span,
+        .menu-heading strong span {
           color: var(--accent);
         }
 
@@ -470,10 +470,6 @@ export default function Home() {
 
         .menu-heading strong {
           font-size: 21px;
-        }
-
-        .menu-heading strong span {
-          color: var(--accent);
         }
 
         .menu-close {
@@ -679,6 +675,11 @@ export default function Home() {
           border-radius: 12px;
           background: #c4a078;
           padding: 5px;
+          flex-shrink: 0;
+        }
+
+        .logo {
+          display: block;
         }
 
         .logo-placeholder {
@@ -740,7 +741,6 @@ export default function Home() {
           font-weight: bold;
         }
 
-        /* شريط التنقل الاحترافي */
         .bottom {
           position: fixed;
           z-index: 5;
@@ -935,6 +935,11 @@ export default function Home() {
           border-radius: 12px;
           background: #c4a078;
           padding: 5px;
+          flex-shrink: 0;
+        }
+
+        .match-team img {
+          display: block;
         }
 
         .match-team-placeholder {
@@ -1103,17 +1108,24 @@ export default function Home() {
             padding: 35px;
           }
         }
+
+        @media (prefers-reduced-motion: reduce) {
+          .app.page-ready {
+            animation: none;
+          }
+        }
       `}</style>
 
-      {/* الشريط العلوي مع الشعار */}
+      {/* الشريط العلوي */}
       <header className="topbar">
         <div className="brand">
           <img
             src="/logo.jpg"
             alt="SABRI TV Logo"
             className="brand-logo"
+            width="43"
+            height="43"
           />
-
           <div className="brand-name">
             SABRI <span>TV</span>
           </div>
@@ -1297,6 +1309,10 @@ export default function Home() {
                         className="logo"
                         src={channel.logo || channel.logo_url}
                         alt={channel.name || "Channel"}
+                        width="65"
+                        height="65"
+                        loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="logo-placeholder">📺</div>
@@ -1353,6 +1369,10 @@ export default function Home() {
                         className="logo"
                         src={channel.logo || channel.logo_url}
                         alt={channel.name || "Channel"}
+                        width="65"
+                        height="65"
+                        loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="logo-placeholder">📺</div>
@@ -1416,7 +1436,14 @@ export default function Home() {
                     <div className="match-teams">
                       <div className="match-team">
                         {match.team1_logo ? (
-                          <img src={match.team1_logo} alt={match.team1_name} />
+                          <img
+                            src={match.team1_logo}
+                            alt={match.team1_name}
+                            width="65"
+                            height="65"
+                            loading="lazy"
+                            decoding="async"
+                          />
                         ) : (
                           <div className="match-team-placeholder">⚽</div>
                         )}
@@ -1427,7 +1454,14 @@ export default function Home() {
 
                       <div className="match-team">
                         {match.team2_logo ? (
-                          <img src={match.team2_logo} alt={match.team2_name} />
+                          <img
+                            src={match.team2_logo}
+                            alt={match.team2_name}
+                            width="65"
+                            height="65"
+                            loading="lazy"
+                            decoding="async"
+                          />
                         ) : (
                           <div className="match-team-placeholder">⚽</div>
                         )}
@@ -1525,9 +1559,7 @@ export default function Home() {
           <div className="settings-section">
             <span className="settings-label">{t.about}</span>
             <div className="about-title">SABRI TV</div>
-            <p className="about-description">
-              {t.description}
-            </p>
+            <p className="about-description">{t.description}</p>
           </div>
 
           <div className="settings-footer">
@@ -1608,13 +1640,9 @@ export default function Home() {
 
             <div className="offline-tv">SABRI TV</div>
 
-            <h2 className="offline-title">
-              {t.noInternet}
-            </h2>
+            <h2 className="offline-title">{t.noInternet}</h2>
 
-            <p className="offline-text">
-              {t.offlineText}
-            </p>
+            <p className="offline-text">{t.offlineText}</p>
 
             <button className="offline-retry" onClick={retryConnection}>
               ↻ {t.retryConnection}
